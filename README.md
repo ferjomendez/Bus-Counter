@@ -3,6 +3,8 @@
 Cuenta cuántas personas suben y bajan de cada bus, muestra en una página web cuántas van a
 bordo y sugiere qué tipo de bus conviene enviar a cada recorrido.
 
+![Panel con seis buses simulados (Bus 2 a Bus 7) y la placa real B01 sin conexión](docs/img/panel.png)
+
 ## Encender el sistema
 
 Copia una de estas líneas en **PowerShell** (menú Inicio, escribe "PowerShell") y presiona Enter.
