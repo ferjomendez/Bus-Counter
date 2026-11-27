@@ -141,6 +141,22 @@ Escribe `manage.py sim -h` para ver todas las opciones. Si el simulador ya está
 con `start --sim`, usa una sola de las dos formas: cada bus simulado solo puede estar
 conectado una vez.
 
+**No uses el simulador (`--sim`, `-Sim` o `manage.py sim`) con el ID de un bus que tenga un
+equipo real.** El simulador usa los primeros IDs de `BUS_IDS` (6 si no se indica `--buses`).
+Cada equipo y cada bus simulado envían un `epoch`, un número que identifica su conteo, y cuando
+cambia, el servidor borra los eventos de ese bus. El simulador mantiene el suyo entre
+ejecuciones, salvo con `--reset-state`.
+
+Con la placa real (`B01`) encendida, enciende el sistema sin `--sim`:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py start
+```
+
+Si además quieres buses de prueba, en `BUS_IDS` del archivo `.env` agrega `B07` y mueve `B01`
+al final (`BUS_IDS=B02,B03,B04,B05,B06,B07,B01`). El simulador toma los primeros 6 IDs, así que
+usa de `B02` a `B07` y deja libre a `B01`. Apaga y vuelve a encender con `manage.py start --sim`.
+
 ## Agregar un bus real
 
 1. **Darle un nombre en el sistema.** Abre el archivo `.env` de la carpeta del proyecto y agrega
@@ -148,8 +164,9 @@ conectado una vez.
    a encender el sistema: la clave del bus se crea sola.
 2. **Abrir el firewall** del computador servidor, una sola vez:
    `powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Firewall`.
-3. **Armar el equipo:** ESP32, dos sensores GY-530 y un regulador a 5 V, porque el bus entrega
-   12 o 24 V. El cableado y el montaje están en [firmware/README.md](firmware/README.md).
+3. **Armar el equipo:** ESP32, dos sensores VL53L0X (placas GY-530 o módulos de 4 pines) y un
+   regulador a 5 V, porque el bus entrega 12 o 24 V. El cableado y el montaje están en
+   [firmware/README.md](firmware/README.md).
 4. **Grabar el ESP32:** conéctalo por USB y ejecuta
    `.\.venv\Scripts\python.exe manage.py flash`. La primera vez crea
    `firmware/include/config.h`. Edita en él el ID del bus y el nombre y clave del WiFi, y vuelve

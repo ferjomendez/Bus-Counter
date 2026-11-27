@@ -1,13 +1,14 @@
 # Firmware del contador (ESP32)
 
-Cada bus lleva un ESP32 con dos sensores de distancia VL53L0X (placas GY-530) en la puerta.
+Cada bus lleva un ESP32 con dos sensores de distancia VL53L0X en la puerta (placas GY-530 o
+módulos de 4 pines).
 El ESP32 cuenta quién sube y quién baja, muestra el conteo en su propia página web y lo
 envía al servidor por MQTT con TLS.
 
 ## Materiales
 
 - 1 ESP32 (placa de desarrollo tipo "ESP32 DevKit").
-- 2 placas GY-530 (sensor VL53L0X).
+- 2 sensores VL53L0X: placas GY-530 o módulos de 4 pines (VIN, GND, SDA, SCL).
 - **Regulador a 5 V para el bus.** El bus entrega 12 o 24 V y eso quema el ESP32. Usa un
   convertidor reductor (step-down / "buck") de 12-24 V a 5 V de al menos 1 A, por ejemplo uno
   de los cargadores USB para auto. Conecta su salida de 5 V al pin `5V` (o `VIN`) del ESP32, o
@@ -16,20 +17,19 @@ envía al servidor por MQTT con TLS.
 
 ## Cableado
 
-Ambos GY-530 comparten los mismos cables de datos:
+Cada sensor tiene sus propios cables de datos:
 
-| GY-530 | ESP32 |
-|---|---|
-| VIN | 3V3 |
-| GND | GND |
-| SDA | GPIO 21 |
-| SCL | GPIO 22 |
-| XSHUT del sensor A | GPIO 25 |
-| XSHUT del sensor B | GPIO 26 |
-| GPIO1 | sin conectar |
+| Pin del sensor | Sensor A en el ESP32 | Sensor B en el ESP32 |
+|---|---|---|
+| VIN | 3V3 | 3V3 |
+| GND | GND | GND |
+| SDA | GPIO 21 | GPIO 32 |
+| SCL | GPIO 22 | GPIO 33 |
 
-Al encender, el ESP32 apaga ambos sensores con XSHUT y los enciende de a uno para darles
-direcciones distintas (A = 0x30, B = 0x31), porque de fábrica todos usan 0x29.
+Si la placa trae más pines (como la GY-530), quedan sin conectar.
+
+De fábrica todos los VL53L0X usan la dirección I2C 0x29. Por eso cada uno va en un bus I2C
+distinto del ESP32 y no hay que cambiarles la dirección.
 
 ## Montaje
 
@@ -89,6 +89,11 @@ los eventos y los envía al conectarse.
 `TLS_SKIP_VERIFY` en `config.h` desactiva la verificación del certificado. Úsalo **solo para
 pruebas**: con esa opción cualquiera en la red podría hacerse pasar por el servidor.
 
+## Si algo falla
+
+- Si un sensor no responde después de reiniciar el equipo, desenchufa la placa y vuelve a
+  enchufarla.
+
 ## Calibrar los sensores
 
 Los valores iniciales de `config.h` no están calibrados. Hay que ajustarlos en la puerta real:
@@ -114,6 +119,16 @@ Los valores iniciales de `config.h` no están calibrados. Hay que ajustarlos en 
 
 - El conteo, las subidas, las bajadas y el número de secuencia (`seq`) quedan en la memoria no
   volátil (NVS). Un corte de luz no los borra.
+- También queda en la NVS el `epoch`, un número al azar que identifica esa numeración. Se crea
+  al encender si no existe (placa nueva o memoria borrada) y va en cada evento y conteo. Cuando
+  el servidor recibe un `epoch` distinto al que tenía, borra los eventos de ese bus y parte de
+  cero con lo que envía el equipo. Esto también pasa una vez al actualizar un equipo que aún no
+  enviaba `epoch`.
+- No uses el simulador (`--sim` o `manage.py sim`) con el ID de una placa real: cada cambio
+  entre los dos `epoch` borra los eventos del bus. Con la placa real (`B01`) encendida, usa
+  `manage.py start` sin `--sim`. Si además quieres buses de prueba, en `BUS_IDS` del archivo
+  `.env` agrega `B07` y mueve `B01` al final (`B02,B03,B04,B05,B06,B07,B01`): el simulador toma
+  los primeros 6 IDs. Luego apaga y vuelve a encender con `manage.py start --sim`.
 - Sin conexión, los eventos se guardan en una cola de 500 en RAM y se envían en orden al
   reconectar. Si la cola se llena se descartan los más antiguos y el servidor se resincroniza
   con el siguiente conteo completo. Si el equipo se reinicia sin conexión, los eventos en cola

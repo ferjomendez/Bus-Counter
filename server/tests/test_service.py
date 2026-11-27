@@ -1,5 +1,6 @@
 """Pruebas del servicio con SQLite en memoria y un reloj controlado."""
 import json
+import sqlite3
 
 import pytest
 
@@ -184,3 +185,93 @@ def test_limpieza_borra_datos_antiguos(svc, clock):
     clock.t += 31 * 86400
     svc.cleanup()
     assert svc.events("B01") == [] and svc.history("B01", 0, clock.t) == []
+
+
+def ev(svc, seq, epoch, bus="B01", direction="in", retained=False):
+    return send(svc, bus, "event", retained=retained, seq=seq, dir=direction, up_ms=seq, epoch=epoch)
+
+
+def snap(svc, seq, count, epoch, retained=False):
+    return send(svc, "B01", "count", retained=retained, seq=seq, count=count,
+                epoch=epoch, **{"in": count, "out": 0})
+
+
+def test_placa_nueva_sobre_datos_antiguos_por_count(svc):
+    for s in (1, 2, 3):
+        event(svc, "B01", s)                 # simulador, sin epoch
+    snap(svc, 0, 0, epoch=7)
+    bus = svc.get_bus("B01")
+    assert bus["count"] == 0 and bus["last_seq"] == 0 and svc.events("B01") == []
+
+
+def test_placa_nueva_sobre_datos_antiguos_por_event(svc):
+    for s in (1, 2, 3):
+        event(svc, "B01", s)
+    ev(svc, 1, epoch=7)
+    bus = svc.get_bus("B01")
+    assert bus["count"] == 1 and not bus["incomplete"] and len(svc.events("B01")) == 1
+
+
+def test_cambio_entre_dos_epoch(svc):
+    ev(svc, 1, epoch=7)
+    ev(svc, 2, epoch=7)
+    ev(svc, 1, epoch=8, direction="in")
+    assert svc.get_bus("B01")["count"] == 1 and len(svc.events("B01")) == 1
+
+
+def test_mismo_epoch_deduplica_y_count_retenido_no_borra(svc):
+    ev(svc, 1, epoch=7)
+    ev(svc, 1, epoch=7)
+    ev(svc, 2, epoch=7)
+    snap(svc, 1, 1, epoch=7, retained=True)
+    assert svc.get_bus("B01")["count"] == 2 and len(svc.events("B01")) == 2
+
+
+def test_count_retenido_de_epoch_nuevo_reinicia(svc):
+    ev(svc, 1, epoch=7)
+    snap(svc, 0, 0, epoch=8, retained=True)
+    bus = svc.get_bus("B01")
+    assert bus["count"] == 0 and svc.events("B01") == []
+
+
+@pytest.mark.parametrize("bad", ["7", True, 0, -1, None])
+def test_epoch_invalido_se_ignora(svc, bad):
+    ev(svc, 1, epoch=7)
+    ev(svc, 2, epoch=bad)
+    assert len(svc.events("B01")) == 2
+
+
+def test_reinicio_no_toca_otro_bus_ni_las_muestras(svc, clock):
+    ev(svc, 1, epoch=7)
+    ev(svc, 1, epoch=5, bus="B02")
+    svc.sample_counts()
+    before = len(svc.history("B01", clock.t - 3600, clock.t))
+    ev(svc, 1, epoch=8)
+    assert len(svc.events("B02")) == 1
+    assert len(svc.history("B01", clock.t - 3600, clock.t)) == before
+
+
+def test_reinicio_es_atomico_si_falla_el_borrado(svc):
+    ev(svc, 1, epoch=7)
+    ev(svc, 2, epoch=7)
+    sql = ("SELECT epoch, count, in_total, out_total, last_seq, snapshot_seq, incomplete "
+           "FROM buses WHERE id = 'B01'")
+    before = dict(svc.conn.execute(sql).fetchone())
+    events = svc.events("B01")
+    svc.conn.execute("CREATE TRIGGER no_borrar BEFORE DELETE ON events "
+                     "BEGIN SELECT RAISE(ABORT, 'borrado fallido'); END")
+    with pytest.raises(sqlite3.DatabaseError, match="borrado fallido"):
+        ev(svc, 1, epoch=8)
+    assert dict(svc.conn.execute(sql).fetchone()) == before
+    assert svc.events("B01") == events
+    assert not svc.conn.in_transaction
+
+
+def test_base_antigua_gana_la_columna_epoch(tmp_path):
+    path = tmp_path / "vieja.db"
+    conn = db.connect(path)
+    conn.execute("ALTER TABLE buses DROP COLUMN epoch")
+    conn.close()
+    svc = BusService(db.connect(path))
+    ev(svc, 1, epoch=7)
+    assert svc.get_bus("B01")["count"] == 1

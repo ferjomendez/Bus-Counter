@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS buses (
     out_total     INTEGER NOT NULL DEFAULT 0,
     last_seq      INTEGER,
     snapshot_seq  INTEGER,
-    incomplete    INTEGER NOT NULL DEFAULT 0
+    incomplete    INTEGER NOT NULL DEFAULT 0,
+    epoch         INTEGER
 );
 CREATE TABLE IF NOT EXISTS events (
     bus_id       TEXT NOT NULL,
@@ -69,6 +70,9 @@ def connect(path: Path | str) -> sqlite3.Connection:
     if str(path) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
+    # Bases creadas por versiones anteriores: agrega la columna que falta
+    if "epoch" not in [r["name"] for r in conn.execute("PRAGMA table_info(buses)")]:
+        conn.execute("ALTER TABLE buses ADD COLUMN epoch INTEGER")
     conn.executemany("INSERT OR IGNORE INTO bus_types (id, name, capacity) VALUES (?, ?, ?)", DEFAULT_TYPES)
     if conn.execute("SELECT COUNT(*) FROM routes").fetchone()[0] == 0:
         conn.executemany("INSERT INTO routes (id, name) VALUES (?, ?)", DEFAULT_ROUTES)

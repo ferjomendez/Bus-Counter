@@ -169,6 +169,24 @@ class BusService:
             self.conn.execute("UPDATE buses SET last_seen = ?, state = 'online' WHERE id = ?",
                               (self.clock(), bus_id))
 
+    def _check_epoch(self, bus_id: str, epoch: object) -> None:
+        """Un epoch nuevo indica que el equipo reinicio su numeracion: el bus parte de cero."""
+        if not _is_int(epoch) or epoch <= 0:
+            return  # sin epoch (o invalido): se procesa como siempre
+        if self.conn.execute("SELECT epoch FROM buses WHERE id = ?", (bus_id,)).fetchone()["epoch"] == epoch:
+            return
+        # Todo o nada: el epoch nuevo no puede quedar guardado con los eventos antiguos
+        self.conn.execute("BEGIN")
+        try:
+            self.conn.execute("UPDATE buses SET epoch = ?, count = 0, in_total = 0, out_total = 0, incomplete = 0, "
+                              "last_seq = NULL, snapshot_seq = NULL WHERE id = ?", (epoch, bus_id))
+            self.conn.execute("DELETE FROM events WHERE bus_id = ?", (bus_id,))
+            self.conn.execute("COMMIT")
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
+        log.info("Bus %s con epoch nuevo (%s): se reinician su conteo y sus eventos", bus_id, epoch)
+
     def _load_state(self, bus_id: str) -> CountState:
         r = self.conn.execute("SELECT count, in_total, out_total, last_seq, snapshot_seq, incomplete "
                               "FROM buses WHERE id = ?", (bus_id,)).fetchone()
@@ -189,6 +207,7 @@ class BusService:
         up_ms = data.get("up_ms") if _is_int(data.get("up_ms")) else None
         self._ensure_bus(bus_id)
         self._mark_seen(bus_id, retained)
+        self._check_epoch(bus_id, data.get("epoch"))
         cur = self.conn.execute("INSERT OR IGNORE INTO events (bus_id, seq, dir, ts, up_ms, received_at) "
                                 "VALUES (?, ?, ?, ?, ?, ?)", (bus_id, seq, direction, ts, up_ms, self.clock()))
         if cur.rowcount == 0:
@@ -201,6 +220,7 @@ class BusService:
             raise ValueError("valores del snapshot invalidos")
         self._ensure_bus(bus_id)
         self._mark_seen(bus_id, retained)
+        self._check_epoch(bus_id, data.get("epoch"))
         later = self.conn.execute("SELECT seq, dir FROM events WHERE bus_id = ? AND seq > ?",
                                   (bus_id, seq)).fetchall()
         state = logic.rebuild_from_snapshot(seq, count, in_total, out_total,

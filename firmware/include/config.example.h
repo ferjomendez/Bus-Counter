@@ -62,9 +62,8 @@
 
 // ------------------------------------------------------------------ pines
 
-#define PIN_SDA 21
-#define PIN_SCL 22
-#define PIN_XSHUT_A 25
-#define PIN_XSHUT_B 26
-#define ADDR_A 0x30
-#define ADDR_B 0x31
+// Cada sensor va en su propio bus I2C: ambos usan la direccion de fabrica 0x29
+#define PIN_SDA_A 21
+#define PIN_SCL_A 22
+#define PIN_SDA_B 32
+#define PIN_SCL_B 33

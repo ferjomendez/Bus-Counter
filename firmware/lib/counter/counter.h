@@ -92,6 +92,7 @@ struct Tally {
   uint32_t in = 0;
   uint32_t out = 0;
   uint32_t seq = 0;
+  uint32_t epoch = 0;  // identifica esta numeracion; lo genera storageLoad
 
   // Registra un paso y devuelve su numero de secuencia
   uint32_t apply(Dir d);

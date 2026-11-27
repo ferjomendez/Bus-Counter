@@ -654,8 +654,11 @@ def cmd_flash(args: argparse.Namespace) -> int:
         return rc
     if args.monitor and not args.build_only:
         info("Monitor serie (Ctrl+C para salir)")
+        monitor = [*pio_command(), "device", "monitor", "-b", "115200"]
+        if args.port:
+            monitor += ["-p", args.port]
         try:
-            return subprocess.call([*pio_command(), "device", "monitor", "-b", "115200"], cwd=FIRMWARE_DIR)
+            return subprocess.call(monitor, cwd=FIRMWARE_DIR)
         except KeyboardInterrupt:
             return 0
     return 0

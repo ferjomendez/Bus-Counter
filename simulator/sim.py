@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import secrets
 import ssl
 import sys
 import threading
@@ -81,6 +82,11 @@ def parse_fault(text: str, default_start: float, default_duration: float) -> Fau
 
 # ------------------------------------------------------------------ bus simulado
 
+def new_epoch() -> int:
+    """Identifica la numeracion de un bus (1 a 2**32 - 1). Usa secrets para que --seed no lo repita."""
+    return secrets.randbelow(2**32 - 1) + 1
+
+
 @dataclass
 class SimBus:
     bus_id: str
@@ -94,6 +100,7 @@ class SimBus:
     count: int = 0
     in_total: int = 0
     out_total: int = 0
+    epoch: int = field(default_factory=new_epoch)       # cambia solo si parte sin estado
     client: mqtt.Client | None = None
     connected: bool = False
     started: float = field(default_factory=time.monotonic)
@@ -217,7 +224,8 @@ class SimBus:
                 self.count = max(0, self.count - 1)
                 self.out_total += 1
             self.count_dirty = True
-            ev = {"seq": self.seq, "dir": direction, "ts": int(time.time()), "up_ms": self.up_ms()}
+            ev = {"seq": self.seq, "dir": direction, "ts": int(time.time()), "up_ms": self.up_ms(),
+                  "epoch": self.epoch}
         if not publish:
             return
         # Sin conexion (o con eventos atrasados en cola) se guarda para reenviar en orden
@@ -263,7 +271,8 @@ class SimBus:
                 (self.count_dirty and now - self.last_count_pub >= 1) or now - self.last_count_pub >= COUNT_EVERY_S):
             with self.lock:
                 snap = {"seq": self.seq, "count": self.count, "in": self.in_total, "out": self.out_total,
-                        "ts": int(wall)}
+                        "ts": int(wall),
+                        "epoch": self.epoch}
             if self.publish("count", snap, retain=True):
                 self.count_dirty = False
                 self.last_count_pub = now
@@ -332,7 +341,8 @@ def load_state() -> dict:
 
 
 def save_state(buses: list[SimBus]) -> None:
-    data = {b.bus_id: {"seq": b.seq, "count": b.count, "in": b.in_total, "out": b.out_total} for b in buses}
+    data = {b.bus_id: {"seq": b.seq, "count": b.count, "in": b.in_total, "out": b.out_total, "epoch": b.epoch}
+            for b in buses}
     STATE_FILE.write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
@@ -399,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
         s = state.get(bus_id)
         if s:
             b.seq, b.count, b.in_total, b.out_total = s["seq"], s["count"], s["in"], s["out"]
+            b.epoch = s.get("epoch") or b.epoch     # un estado antiguo no lo trae: queda el nuevo
         else:
             # Sin estado guardado, el bus parte "en servicio" con algunos pasajeros
             b.count = {"low": random.randint(4, 8),
@@ -407,6 +418,8 @@ def main(argv: list[str] | None = None) -> int:
             b.in_total = b.count
         b.next_stop_at = time.monotonic() + random.uniform(1, 8)
         buses.append(b)
+    save_state(buses)  # el epoch debe quedar guardado antes de la primera publicacion
+    for b in buses:
         b.connect()
     log(f"Simulando {len(buses)} buses: " + ", ".join(f"{b.bus_id} ({b.profile})" for b in buses))
 

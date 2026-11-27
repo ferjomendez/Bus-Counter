@@ -13,25 +13,17 @@ static counter::Door door({MARGEN_MM, DEBOUNCE_MS, SEQUENCE_TIMEOUT_MS});
 static int lastA = counter::INVALID;
 static int lastB = counter::INVALID;
 
-// Todos los VL53L0X parten en 0x29: se apagan ambos con XSHUT y se encienden de a uno
-// para asignarles 0x30 (A) y 0x31 (B).
+// Los dos VL53L0X usan la direccion de fabrica 0x29, asi que cada uno va en su propio
+// bus I2C: A en Wire y B en Wire1 (los pines se asignan en sensorsBegin).
 static bool initSensors() {
-  pinMode(PIN_XSHUT_A, OUTPUT);
-  pinMode(PIN_XSHUT_B, OUTPUT);
-  digitalWrite(PIN_XSHUT_A, LOW);
-  digitalWrite(PIN_XSHUT_B, LOW);
-  delay(10);
-
-  digitalWrite(PIN_XSHUT_A, HIGH);
-  delay(10);
-  if (!sensorA.begin(ADDR_A, false, &Wire, Adafruit_VL53L0X::VL53L0X_SENSE_LONG_RANGE)) {
-    Serial.println("[sensores] No responde el sensor A. Revisa cableado y XSHUT (GPIO 25).");
+  if (!sensorA.begin(0x29, false, &Wire, Adafruit_VL53L0X::VL53L0X_SENSE_LONG_RANGE)) {
+    Serial.printf("[sensores] No responde el sensor A. Revisa VIN, GND, SDA (GPIO %d) y SCL (GPIO %d).\n",
+                  PIN_SDA_A, PIN_SCL_A);
     return false;
   }
-  digitalWrite(PIN_XSHUT_B, HIGH);
-  delay(10);
-  if (!sensorB.begin(ADDR_B, false, &Wire, Adafruit_VL53L0X::VL53L0X_SENSE_LONG_RANGE)) {
-    Serial.println("[sensores] No responde el sensor B. Revisa cableado y XSHUT (GPIO 26).");
+  if (!sensorB.begin(0x29, false, &Wire1, Adafruit_VL53L0X::VL53L0X_SENSE_LONG_RANGE)) {
+    Serial.printf("[sensores] No responde el sensor B. Revisa VIN, GND, SDA (GPIO %d) y SCL (GPIO %d).\n",
+                  PIN_SDA_B, PIN_SCL_B);
     return false;
   }
   // Medicion continua: ambos sensores miden en paralelo y aqui solo se recoge el resultado
@@ -114,7 +106,9 @@ static void sensorTask(void*) {
 }
 
 void sensorsBegin() {
-  Wire.begin(PIN_SDA, PIN_SCL);
+  // Los pines se fijan aqui: la libreria del sensor llama a begin() sin pines
+  Wire.begin(PIN_SDA_A, PIN_SCL_A);
+  Wire1.begin(PIN_SDA_B, PIN_SCL_B);
   passQueue = xQueueCreate(64, sizeof(counter::Dir));
   // Nucleo 1 (el del loop de Arduino) con mas prioridad que el loop: la red y la web
   // corren en el loop y nunca bloquean la lectura de los sensores.

@@ -53,11 +53,11 @@ static void publishStatus() {
 }
 
 static void publishCount() {
-  char buf[128];
-  snprintf(buf, sizeof(buf), "{\"seq\":%lu,\"count\":%ld,\"in\":%lu,\"out\":%lu,\"ts\":%lu}",
+  char buf[160];
+  snprintf(buf, sizeof(buf), "{\"seq\":%lu,\"count\":%ld,\"in\":%lu,\"out\":%lu,\"ts\":%lu,\"epoch\":%lu}",
            static_cast<unsigned long>(app.tally.seq), static_cast<long>(app.tally.count),
            static_cast<unsigned long>(app.tally.in), static_cast<unsigned long>(app.tally.out),
-           static_cast<unsigned long>(unixTime()));
+           static_cast<unsigned long>(unixTime()), static_cast<unsigned long>(app.tally.epoch));
   if (mqtt.publish(T_COUNT, 1, true, buf)) {
     lastCount = millis();
     app.count_dirty = false;
@@ -67,10 +67,11 @@ static void publishCount() {
 static void flushEvents() {
   for (int i = 0; i < EVENTS_PER_LOOP && !app.queue.empty(); ++i) {
     const counter::Event& e = app.queue.front();
-    char buf[112];
-    snprintf(buf, sizeof(buf), "{\"seq\":%lu,\"dir\":\"%s\",\"ts\":%lu,\"up_ms\":%lu}",
+    char buf[144];
+    snprintf(buf, sizeof(buf), "{\"seq\":%lu,\"dir\":\"%s\",\"ts\":%lu,\"up_ms\":%lu,\"epoch\":%lu}",
              static_cast<unsigned long>(e.seq), e.dir == counter::Dir::In ? "in" : "out",
-             static_cast<unsigned long>(e.ts), static_cast<unsigned long>(e.up_ms));
+             static_cast<unsigned long>(e.ts), static_cast<unsigned long>(e.up_ms),
+             static_cast<unsigned long>(app.tally.epoch));
     if (!mqtt.publish(T_EVENT, 1, false, buf)) break;  // cola de salida llena: sigue despues
     app.queue.pop();
   }

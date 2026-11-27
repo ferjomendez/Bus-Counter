@@ -1,4 +1,4 @@
-// Contador de pasajeros para buses: ESP32 + 2x VL53L0X (GY-530).
+// Contador de pasajeros para buses: ESP32 + 2x VL53L0X (GY-530 o modulos de 4 pines).
 //
 // - Tarea de sensores (sensors.cpp): lee A y B cada SENSOR_PERIOD_MS y detecta pasos.
 // - loop(): registra los pasos (NVS + cola), atiende la red (net.cpp) y la web (web.cpp).
@@ -18,9 +18,10 @@ void setup() {
   Serial.printf("\nContador de pasajeros, bus %s, firmware %s\n", BUS_ID, FW_VERSION);
 
   storageLoad(app.tally);
-  Serial.printf("[conteo] Recuperado de memoria: %ld a bordo, %lu subidas, %lu bajadas, seq %lu\n",
+  Serial.printf("[conteo] Recuperado de memoria: %ld a bordo, %lu subidas, %lu bajadas, seq %lu, epoch %lu\n",
                 static_cast<long>(app.tally.count), static_cast<unsigned long>(app.tally.in),
-                static_cast<unsigned long>(app.tally.out), static_cast<unsigned long>(app.tally.seq));
+                static_cast<unsigned long>(app.tally.out), static_cast<unsigned long>(app.tally.seq),
+                static_cast<unsigned long>(app.tally.epoch));
 
   sensorsBegin();
   netBegin();
